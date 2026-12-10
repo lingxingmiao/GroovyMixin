@@ -1,0 +1,95 @@
+plugins {
+    id 'java'
+    id 'java-library'
+    id 'com.gtnewhorizons.retrofuturagradle' version '1.4.9'
+}
+
+group = project.property('maven_group')
+version = project.property('mod_version')
+
+base {
+    archivesName.set(project.property('archives_base_name'))
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(8))
+        vendor.set(JvmVendorSpec.AZUL)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+minecraft {
+    mcVersion.set('1.12.2')
+    mcpMappingChannel.set('stable')
+    mcpMappingVersion.set('39')
+    username.set(project.property('minecraft_username'))
+    useDependencyAccessTransformers.set(true)
+
+    extraRunJvmArguments.addAll(['-ea:com.fengmang.gmix'])
+    extraRunJvmArguments.addAll(['-Dmixin.hotSwap=true', '-Dmixin.debug.export=true'])
+}
+
+repositories {
+    maven {
+        name = 'CleanroomMC Maven'
+        url = 'https://maven.cleanroommc.com'
+    }
+    maven {
+        name = 'GTNH Maven'
+        url = 'https://nexus.gtnewhorizons.com/repository/public/'
+    }
+    mavenCentral()
+}
+
+dependencies {
+    // MixinBooter provides Mixin and the IEarlyMixinLoader hook this mod registers through.
+    compileOnly('zone.rong:mixinbooter:10.7') {
+        transitive = false
+    }
+    annotationProcessor('zone.rong:mixinbooter:10.7') {
+        transitive = false
+    }
+
+    // GroovyScript is the host mod: the script compiles against its bundled Groovy runtime.
+    compileOnly('com.cleanroommc:groovyscript:1.4.3') {
+        transitive = false
+    }
+
+    // ASM for bytecode rewriting. Minecraft ships a relocated copy, which is not
+    // directly usable for building tree nodes, so this is compiled against
+    // explicitly and is already present at runtime inside the game.
+    compileOnly('org.ow2.asm:asm:9.5')
+    compileOnly('org.ow2.asm:asm-tree:9.5')
+    compileOnly('org.ow2.asm:asm-commons:9.5')
+
+    // The Mixin annotation processor needs ASM on its own classpath too; without
+    // it, processing fails with a NoClassDefFoundError before compilation starts.
+    annotationProcessor('org.ow2.asm:asm:9.5')
+    annotationProcessor('org.ow2.asm:asm-tree:9.5')
+    annotationProcessor('org.ow2.asm:asm-commons:9.5')
+    annotationProcessor('com.google.code.gson:gson:2.9.1')
+    annotationProcessor('com.google.guava:guava:33.7.2-jre')
+}
+
+tasks.withType(ProcessResources).configureEach {
+    inputs.property 'version', project.version
+    filesMatching(['mcmod.info']) {
+        expand('version': project.version, 'mcversion': '1.12.2')
+    }
+}
+
+// The core mod declaration must be in the jar manifest, not left as a resource
+// file: Forge reads FMLCorePlugin from the manifest to decide what to load, and
+// silently ignores a core mod that is not declared there.
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes(
+                'FMLCorePlugin': 'com.fengmang.gmix.core.GroovyMixinCore',
+                'FMLCorePluginContainsFMLMod': 'true'
+        )
+    }
+}

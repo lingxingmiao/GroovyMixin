@@ -1,0 +1,8 @@
+.gradle/
+build/
+run/
+logs/
+.mixin.out/
+*.iml
+.idea/
+out/

@@ -1,0 +1,9 @@
+{
+  "package": "com.fengmang.gmix.test",
+  "required": true,
+  "minVersion": "0.8",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "ControlMixin"
+  ]
+}
