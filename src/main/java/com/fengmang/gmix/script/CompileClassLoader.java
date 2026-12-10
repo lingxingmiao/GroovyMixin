@@ -107,6 +107,12 @@ public final class CompileClassLoader extends ClassLoader {
                 return runtime.loadClass(name);
             }
 
+            // Bytes read under an obfuscated name describe a class whose internal
+            // name differs from the one being requested. Defining them as-is fails
+            // with "wrong name"; renaming inside the bytes makes the class
+            // self-consistent under the readable name the script uses.
+            bytes = ClassByteRenamer.renameTo(bytes, name);
+
             Class<?> created = defineClass(name, bytes, 0, bytes.length);
             defined.put(name, created);
             if (resolve) resolveClass(created);

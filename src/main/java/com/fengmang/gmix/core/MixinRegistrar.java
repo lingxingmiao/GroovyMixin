@@ -368,9 +368,16 @@ public final class MixinRegistrar {
      * Builds the compiler's type resolver.
      *
      * <p>
-     * The primary source is Launch's class loader, so anything the game or a mod
-     * can see is visible to the script. The mods folder is added as a fallback so
-     * classes in jars Launch has not opened yet still resolve.
+     * The primary source is the launch loader, so anything the game or a mod can
+     * see is visible to the script. The mods folder is a fallback for jars the
+     * loader has not opened yet.
+     *
+     * <p>
+     * Minecraft classes are routed through {@link NameRemapper}, because on a
+     * production client they are stored under obfuscated names and the readable
+     * name a script uses simply does not exist on disk. Without that step, a class
+     * whose signature mentions {@code net.minecraft.world.World} cannot be parsed
+     * at all.
      */
     private CompileClassLoader createResolvers() {
         Set<File> roots = new LinkedHashSet<>();
@@ -386,7 +393,7 @@ public final class MixinRegistrar {
 
         CompileClassLoader.ByteSource source = binaryName -> {
             try {
-                return Launch.classLoader.getClassBytes(binaryName);
+                return NameRemapper.readBytes(binaryName.replace('.', '/'));
             } catch (Exception e) {
                 return null;
             }
