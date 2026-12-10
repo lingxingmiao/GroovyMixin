@@ -54,10 +54,91 @@ public class GroovyMixinCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
     @Override
     public void injectData(Map<String, Object> data) {
+        // Recorded as a preference only. getGameDirectory() can resolve the
+        // directory without this, because MixinBooter may call us first.
         Object location = data.get("mcLocation");
         if (location instanceof File) {
             gameDirectory = (File) location;
+            GroovyMixinLog.debug("Game directory from injectData: {}", location);
         }
+    }
+
+    /**
+     * Resolves the game directory.
+     *
+     * <p>
+     * <b>The ordering trap this exists to avoid.</b> MixinBooter collects early
+     * mixin loaders from its own {@code injectData}, and its {@code SortingIndex}
+     * is lower than ours, so it asks {@link #getMixinConfigs()} <em>before</em>
+     * our {@code injectData} has ever been called. Reading a field that only
+     * {@code injectData} sets therefore sees {@code null} and reports "game
+     * directory unknown" - which is exactly what happened in practice.
+     *
+     * <p>
+     * FML publishes the same information globally, and it is populated during
+     * launch, well before any core mod is asked for anything. That is the primary
+     * source; {@code injectData} is kept only as a fallback for the case where
+     * the global has not been built yet.
+     */
+    public static File getGameDirectory() {
+        File known = gameDirectory;
+        if (known != null) return known;
+
+        File fromFml = readFmlInjectionData();
+        if (fromFml != null) {
+            gameDirectory = fromFml;
+            GroovyMixinLog.debug("Resolved game directory from FML injection data: {}", fromFml);
+            return fromFml;
+        }
+
+        File fromProperty = readUserDir();
+        if (fromProperty != null) {
+            gameDirectory = fromProperty;
+            GroovyMixinLog.debug("Resolved game directory from user.dir: {}", fromProperty);
+            return fromProperty;
+        }
+
+        return null;
+    }
+
+    /**
+     * Reads {@code FMLInjectionData.data()[6]}, which is the minecraft home.
+     *
+     * <p>
+     * Accessed reflectively and defensively: this runs during core-mod loading,
+     * where a linkage error would be fatal to the whole launch, and the index has
+     * been stable for the entire lifetime of 1.12.2.
+     */
+    @SuppressWarnings("unchecked")
+    private static File readFmlInjectionData() {
+        try {
+            Class<?> type = Class.forName("net.minecraftforge.fml.relauncher.FMLInjectionData");
+            java.lang.reflect.Method data = type.getMethod("data");
+            Object[] values = (Object[]) data.invoke(null);
+            if (values != null && values.length > 6 && values[6] instanceof File) {
+                return (File) values[6];
+            }
+        } catch (Throwable t) {
+            GroovyMixinLog.debug("Could not read FMLInjectionData: {}", t.toString());
+        }
+        return null;
+    }
+
+    /** Last resort: the working directory a launcher normally sets to the game dir. */
+    private static File readUserDir() {
+        try {
+            String value = System.getProperty("user.dir");
+            if (value == null) return null;
+            File directory = new File(value);
+            // Only trust it when it actually looks like a game directory, so we do
+            // not silently compile mixins against an unrelated working directory.
+            if (new File(directory, "mods").isDirectory() || new File(directory, "config").isDirectory()) {
+                return directory;
+            }
+        } catch (Throwable t) {
+            GroovyMixinLog.debug("Could not read user.dir: {}", t.toString());
+        }
+        return null;
     }
 
     @Override
@@ -75,17 +156,21 @@ public class GroovyMixinCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
      */
     @Override
     public List<String> getMixinConfigs() {
-        if (gameDirectory == null) {
-            GroovyMixinLog.warn("Game directory unknown; script mixins cannot be loaded.");
+        // Resolved on demand rather than read from the field: see getGameDirectory()
+        // for why the field can still be null at this point.
+        File directory = getGameDirectory();
+        if (directory == null) {
+            GroovyMixinLog.warn("Could not determine the game directory, so script mixins cannot be loaded. "
+                    + "This is unexpected - please report it with your launch log.");
             return Collections.emptyList();
         }
 
         try {
-            MixinRegistrar registrar = new MixinRegistrar(gameDirectory);
+            MixinRegistrar registrar = new MixinRegistrar(directory);
 
             // The unlock request is read here, before any script runs, because
             // only the scripts themselves can ask for it and they run later.
-            SandboxUnlock.detectRequest(gameDirectory);
+            SandboxUnlock.detectRequest(directory);
 
             int count = registrar.registerAll();
 
@@ -132,10 +217,5 @@ public class GroovyMixinCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
     /** Configs registered during this launch, for diagnostics. */
     public static List<String> getGeneratedConfigs() {
         return generatedConfigs;
-    }
-
-    /** Game directory as reported to core mods. */
-    public static File getGameDirectory() {
-        return gameDirectory;
     }
 }
